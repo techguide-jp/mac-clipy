@@ -54,12 +54,12 @@ cd /Users/yuta/works/mac-clipy
 make reapply-local
 ```
 
-作成される `.app` は Developer ID 署名・公証なしのローカル実行用です。app bundle は ad-hoc 署名されます。
-ローカル実行用は表示名 `MacClipy Development`、Bundle ID `jp.techguide.macclipy.development` を使い、配布版のアクセシビリティ許可と分離します。
+ローカルビルドは、release 構成でも ad-hoc 署名の開発版です。`make build-app`、`make check`、署名方式を指定しない `scripts/build-app.sh` と `scripts/check.sh` も同じです。
+表示名は `MacClipy Development`、Bundle ID は `jp.techguide.macclipy.development` に固定し、配布版のログイン項目とアクセシビリティ許可を分離します。
 `make reapply-local` は起動中の配布版と開発版の MacClipy の終了完了を待ってから `dist/MacClipy.app` を作り直し、開発版だけを再起動します。
 短い alias として `make run` も使えます。
 
-## 配布用 DMG の作成
+## DMG の作成
 
 ```bash
 cd /Users/yuta/works/mac-clipy
@@ -67,21 +67,18 @@ APP_VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
 ```
 
 作成されるファイルは `dist/release/MacClipy-v0.1.0.dmg` と `dist/release/MacClipy-v0.1.0.dmg.sha256` です。
-配布用 DMG の app binary は Apple Silicon / Intel 両対応の universal binary です。
-配布版の Bundle ID は `jp.techguide.macclipy` です。将来の Developer ID 署名、公証、自動更新、フリーミアム対応でもこの Bundle ID を継続利用します。
+DMG の app binary は Apple Silicon / Intel 両対応の universal binary です。
+上記のコマンドは既定で ad-hoc 署名の開発版を格納します。Developer ID 署名の配布版だけが表示名 `MacClipy`、Bundle ID `jp.techguide.macclipy` を使います。
 
 Developer ID 署名・公証を行う場合は、GitHub Actions の `Release` workflow で tag または手動実行から作成します。
 workflow には Developer ID 証明書、Apple notarization 認証情報、Sparkle EdDSA key の GitHub Secrets が必要です。
 
-## 未署名アプリの起動手順
+## 配布版をログイン時に起動する
 
-ローカルで `make run` や `scripts/package-release.sh` を実行して作成した ad-hoc 署名版は、通常のダブルクリックでは macOS にブロックされる場合があります。
-
-1. GitHub Releases から DMG をダウンロードします。
-2. DMG を開き、`MacClipy.app` を `Applications` にドラッグします。
-3. `Applications` 内の `MacClipy.app` を Control キーを押しながらクリックし、`開く` を選びます。
-4. 確認ダイアログが出たら、もう一度 `開く` を選びます。
-5. それでもブロックされる場合は、`システム設定 > プライバシーとセキュリティ` で `このまま開く` を選びます。
+1. 公式配布ページから入手した DMG を開き、`MacClipy.app` を `Applications` にドラッグします。
+2. 以前のローカル版を使っていた場合は終了し、システム設定のログイン項目から `dist/MacClipy.app` を指す登録を外します。
+3. `/Applications/MacClipy.app` を開き、MacClipy の「設定 > 一般 > ログイン時に起動」をオンにします。
+4. 「使い方...」で自動貼り付けが「有効済み」と表示されることを確認します。
 
 ## データ保存先
 
