@@ -33,7 +33,7 @@ cleanup() {
   if [[ -n "$MOUNT_DIR" ]] && mount | grep -F -q "on $MOUNT_DIR "; then
     hdiutil detach "$MOUNT_DIR" >/dev/null || true
   fi
-  rm -rf "$STAGING_DIR" "$RELEASE_DIR/$RW_DMG_NAME"
+  rm -rf "${STAGING_DIR:?}" "${RELEASE_DIR:?}/$RW_DMG_NAME"
 }
 
 trap cleanup EXIT
@@ -81,11 +81,11 @@ hdiutil create \
   -format UDRW \
   "$RELEASE_DIR/$RW_DMG_NAME"
 
-ATTACH_OUTPUT="$(hdiutil attach \
-  "$RELEASE_DIR/$RW_DMG_NAME" \
-  -readwrite \
-  -noverify \
-  -noautoopen)"
+ATTACH_OPTIONS=(-readwrite -noverify -noautoopen)
+if [[ -n "${DMG_LAYOUT_TOOLS:-}" ]]; then
+  ATTACH_OPTIONS+=(-nobrowse)
+fi
+ATTACH_OUTPUT="$(hdiutil attach "$RELEASE_DIR/$RW_DMG_NAME" "${ATTACH_OPTIONS[@]}")"
 printf "%s\n" "$ATTACH_OUTPUT"
 MOUNT_DIR="$(printf "%s\n" "$ATTACH_OUTPUT" | awk '/\/Volumes\// {for (i = 3; i <= NF; i++) printf "%s%s", (i == 3 ? "" : " "), $i; print ""; exit}')"
 
@@ -101,7 +101,10 @@ if command -v SetFile >/dev/null 2>&1; then
 fi
 
 echo "==> Finder layout"
-osascript <<APPLESCRIPT
+if [[ -n "${DMG_LAYOUT_TOOLS:-}" ]]; then
+  PYTHONPATH="$DMG_LAYOUT_TOOLS" python3 -sP .github/scripts/write-dmg-layout.py "$MOUNT_DIR"
+else
+  osascript <<APPLESCRIPT
 set volumeAlias to POSIX file "$MOUNT_DIR" as alias
 tell application "Finder"
   open volumeAlias
@@ -122,6 +125,7 @@ tell application "Finder"
   close targetWindow
 end tell
 APPLESCRIPT
+fi
 
 sync
 hdiutil detach "$MOUNT_DIR"

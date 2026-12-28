@@ -31,6 +31,7 @@ APP_VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
 
 `scripts/package-release.sh` は `scripts/check.sh` を実行してから、DMG 内に `MacClipy.app` と `/Applications` symlink を配置する。
 DMG には背景画像、ウィンドウサイズ、アイコン位置を焼き込み、開いた時にドラッグインストールの導線が見えるようにする。
+ローカルでは Finder を使う。GitHub Actions では Finder の応答待ちを避けるため、配布ジョブ内だけでハッシュを固定した `ds-store` と `mac-alias` を使って配置情報を作成し、読み戻して確認する。アプリにはこれらのツールを同梱しない。
 このスクリプトは `x86_64 arm64` の universal binary を検証する。
 `scripts/app-identity.sh` は署名方式に応じて Bundle ID と表示名を決める。`BUNDLE_ID` や `BUNDLE_DISPLAY_NAME` を外部から指定しても変更されない。
 
