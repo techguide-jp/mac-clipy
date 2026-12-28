@@ -16,6 +16,8 @@
 
 ## DMG 作成
 
+次のコマンドは既定でローカル検証用の DMG を生成する。
+
 ```bash
 cd /Users/yuta/works/mac-clipy
 APP_VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
@@ -29,7 +31,13 @@ APP_VERSION=0.1.0 BUILD_NUMBER=1 scripts/package-release.sh
 
 `scripts/package-release.sh` は `scripts/check.sh` を実行してから、DMG 内に `MacClipy.app` と `/Applications` symlink を配置する。
 DMG には背景画像、ウィンドウサイズ、アイコン位置を焼き込み、開いた時にドラッグインストールの導線が見えるようにする。
-このスクリプトは release 用の Bundle ID を `jp.techguide.macclipy` に固定し、`x86_64 arm64` の universal binary を検証する。
+このスクリプトは `x86_64 arm64` の universal binary を検証する。
+`scripts/app-identity.sh` は署名方式に応じて Bundle ID と表示名を決める。`BUNDLE_ID` や `BUNDLE_DISPLAY_NAME` を外部から指定しても変更されない。
+
+| 署名方式 | Bundle ID | 表示名 |
+| --- | --- | --- |
+| `adhoc`（既定） | `jp.techguide.macclipy.development` | MacClipy Development |
+| `developer-id` | `jp.techguide.macclipy` | MacClipy |
 
 Developer ID 署名・公証を行う場合は、`SIGNING_MODE=developer-id` で実行する。
 このモードでは `DEVELOPER_ID_APPLICATION`、`APPLE_ID`、`APPLE_TEAM_ID`、`APPLE_APP_SPECIFIC_PASSWORD`、`SPARKLE_PUBLIC_ED_KEY` が必須になる。
@@ -78,7 +86,7 @@ MacClipy を無料でダウンロード
 ## 利用者向け注意
 
 GitHub Release 版は Developer ID 署名・公証済みのため、通常は Gatekeeper のブロックなしで起動できる。
-手元で作った ad-hoc 署名版を案内する場合だけ、README の「未署名アプリの起動手順」へのリンクを含める。
+手元で作った ad-hoc 署名版はローカル検証用とし、配布版のインストール先に上書きしない。
 
 履歴ポップアップまたはメニューバーから選んだ履歴は、最後に操作していた通常アプリへ自動貼り付けされる。
 自動貼り付けには、`システム設定 > プライバシーとセキュリティ > アクセシビリティ` で MacClipy を許可してもらう。

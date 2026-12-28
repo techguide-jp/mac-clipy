@@ -3,14 +3,12 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
+source "$ROOT_DIR/scripts/app-identity.sh"
 
 APP_NAME="MacClipy"
 APP_VERSION="${APP_VERSION:-0.1.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-1}"
-BUNDLE_ID="jp.techguide.macclipy"
-BUNDLE_DISPLAY_NAME="MacClipy"
 BUILD_ARCHS="x86_64 arm64"
-SIGNING_MODE="${SIGNING_MODE:-adhoc}"
 ANALYTICS_ENABLED=0
 DIST_DIR="$ROOT_DIR/dist"
 RELEASE_DIR="$DIST_DIR/release"
@@ -22,11 +20,6 @@ VOLUME_NAME="$APP_NAME $APP_VERSION"
 RW_DMG_NAME="$APP_NAME-v$APP_VERSION-rw.dmg"
 BACKGROUND_DIR_NAME=".background"
 BACKGROUND_FILE_NAME="background.png"
-
-if [[ "$SIGNING_MODE" != "adhoc" && "$SIGNING_MODE" != "developer-id" ]]; then
-  echo "SIGNING_MODE must be adhoc or developer-id." >&2
-  exit 1
-fi
 
 require_env() {
   local name="$1"
@@ -60,9 +53,7 @@ if [[ "$SIGNING_MODE" == "developer-id" ]]; then
 fi
 
 echo "==> Checks and app bundle"
-BUNDLE_ID="$BUNDLE_ID" \
-  BUNDLE_DISPLAY_NAME="$BUNDLE_DISPLAY_NAME" \
-  APP_VERSION="$APP_VERSION" \
+APP_VERSION="$APP_VERSION" \
   BUILD_NUMBER="$BUILD_NUMBER" \
   BUILD_ARCHS="$BUILD_ARCHS" \
   BUILD_CONFIG=release \

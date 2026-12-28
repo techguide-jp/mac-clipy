@@ -50,65 +50,50 @@ final class AccessibilityPermissionRegressionTests: XCTestCase {
         )
     }
 
-    func testLocalBuildUsesDevelopmentBundleIdentifier() throws {
-        let reapplyOutput = try makeDryRun(target: "reapply-local")
-        let runOutput = try makeDryRun(target: "run")
-
-        XCTAssertTrue(
-            reapplyOutput.contains(
-                "BUNDLE_ID=\"jp.techguide.macclipy.development\" "
-                    + "BUNDLE_DISPLAY_NAME=\"MacClipy Development\" BUILD_CONFIG=\"release\""
-            )
-        )
-        XCTAssertTrue(
-            runOutput.contains(
-                "BUNDLE_ID=\"jp.techguide.macclipy.development\" "
-                    + "BUNDLE_DISPLAY_NAME=\"MacClipy Development\" BUILD_CONFIG=\"debug\""
-            )
+    func testLocalBuildIdentityIgnoresProductionOverrides() throws {
+        let expected = "jp.techguide.macclipy.development|MacClipy Development"
+        XCTAssertEqual(try appIdentity(environment: [:]), expected)
+        XCTAssertEqual(
+            try appIdentity(environment: [
+                "SIGNING_MODE": "adhoc",
+                "BUNDLE_ID": "jp.techguide.macclipy",
+                "BUNDLE_DISPLAY_NAME": "MacClipy"
+            ]),
+            expected
         )
     }
 
-    func testLocalBuildUsesDistinctDevelopmentDisplayName() throws {
-        let output = try makeDryRun(target: "reapply-local")
-
-        XCTAssertTrue(output.contains("BUNDLE_DISPLAY_NAME=\"MacClipy Development\""))
+    func testDeveloperIDBuildPinsProductionIdentity() throws {
+        XCTAssertEqual(
+            try appIdentity(environment: [
+                "SIGNING_MODE": "developer-id",
+                "BUNDLE_ID": "jp.techguide.macclipy.development",
+                "BUNDLE_DISPLAY_NAME": "MacClipy Development"
+            ]),
+            "jp.techguide.macclipy|MacClipy"
+        )
     }
 
-    func testLocalBuildIgnoresConflictingIdentifierOverrides() throws {
+    func testAllLocalMakeTargetsPinAdHocSigning() throws {
+        let overrides = ["SIGNING_MODE=developer-id", "BUNDLE_ID=jp.techguide.macclipy", "BUNDLE_DISPLAY_NAME=MacClipy"]
+        for target in ["build-app", "reapply-local", "run"] {
+            let output = try makeDryRun(target: target, arguments: overrides)
+            let build = try XCTUnwrap(output.split(separator: "\n").first { $0.hasSuffix("scripts/build-app.sh") })
+            let configuration = target == "run" ? "debug" : "release"
+            XCTAssertTrue(build.contains("SIGNING_MODE=adhoc BUILD_CONFIG=\"\(configuration)\""), output)
+        }
+        let check = try makeDryRun(target: "check", arguments: overrides)
+        XCTAssertTrue(check.contains("SIGNING_MODE=adhoc scripts/check.sh"))
+    }
+
+    func testLocalBuildStopsDistributionAndDevelopmentAppsBeforeLaunching() throws {
         let output = try makeDryRun(
             target: "reapply-local",
             arguments: [
-                "BUNDLE_ID=jp.techguide.macclipy",
-                "BUNDLE_DISPLAY_NAME=MacClipy",
                 "DEVELOPMENT_BUNDLE_ID=com.example.overridden-development",
                 "DISTRIBUTION_BUNDLE_ID=com.example.overridden-distribution"
             ]
         )
-
-        XCTAssertTrue(
-            output.contains(
-                "BUNDLE_ID=\"jp.techguide.macclipy.development\" "
-                    + "BUNDLE_DISPLAY_NAME=\"MacClipy Development\""
-            )
-        )
-        XCTAssertTrue(
-            output.contains(
-                "BUNDLE_ID=\"jp.techguide.macclipy\" scripts/app-lifecycle.swift quit-and-wait"
-            )
-        )
-        XCTAssertFalse(output.contains("com.example.overridden"))
-    }
-
-    func testReleasePackagingPinsProductionDisplayName() throws {
-        let scriptURL = packageRoot().appendingPathComponent("scripts/package-release.sh")
-        let source = try String(contentsOf: scriptURL, encoding: .utf8)
-
-        XCTAssertTrue(source.contains("BUNDLE_DISPLAY_NAME=\"MacClipy\""))
-        XCTAssertTrue(source.contains("BUNDLE_DISPLAY_NAME=\"$BUNDLE_DISPLAY_NAME\""))
-    }
-
-    func testLocalBuildStopsDistributionAndDevelopmentAppsBeforeLaunching() throws {
-        let output = try makeDryRun(target: "reapply-local")
 
         XCTAssertTrue(
             output.contains(
@@ -121,13 +106,25 @@ final class AccessibilityPermissionRegressionTests: XCTestCase {
                     + "scripts/app-lifecycle.swift quit-and-wait"
             )
         )
+        XCTAssertTrue(output.contains("BUNDLE_ID=\"jp.techguide.macclipy.development\" scripts/app-lifecycle.swift wait-running"))
+        XCTAssertFalse(output.contains("com.example.overridden"))
+    }
+
+    private func appIdentity(environment: [String: String]) throws -> String {
+        let command = #"source scripts/app-identity.sh && printf '%s|%s' "$BUNDLE_ID" "$BUNDLE_DISPLAY_NAME""#
+        return try runCommand("/bin/bash", arguments: ["-c", command], environment: environment)
     }
 
     private func makeDryRun(target: String, arguments: [String] = []) throws -> String {
+        try runCommand("/usr/bin/make", arguments: ["--dry-run", target] + arguments)
+    }
+
+    private func runCommand(_ executable: String, arguments: [String], environment: [String: String]? = nil) throws -> String {
         let process = Process()
         let output = Pipe()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/make")
-        process.arguments = ["--dry-run", target] + arguments
+        process.executableURL = URL(fileURLWithPath: executable)
+        process.arguments = arguments
+        process.environment = environment
         process.currentDirectoryURL = packageRoot()
         process.standardOutput = output
         process.standardError = output
