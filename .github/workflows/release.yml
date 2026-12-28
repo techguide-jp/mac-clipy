@@ -41,6 +41,11 @@ jobs:
       - name: Install lint tools
         run: bash .github/scripts/install-lint-tools.sh
 
+      - name: Install DMG layout tools
+        run: |
+          python3 -m pip install --disable-pip-version-check --only-binary=:all: --require-hashes \
+            --target "$RUNNER_TEMP/dmg-layout" -r .github/scripts/dmg-requirements.txt
+
       - name: Resolve version
         id: release
         run: |
@@ -85,6 +90,7 @@ jobs:
 
       - name: Package release
         env:
+          DMG_LAYOUT_TOOLS: ${{ runner.temp }}/dmg-layout
           APP_VERSION: ${{ steps.release.outputs.app_version }}
           BUILD_NUMBER: ${{ steps.release.outputs.build_number }}
           REQUIRE_SWIFTLINT: "1"
