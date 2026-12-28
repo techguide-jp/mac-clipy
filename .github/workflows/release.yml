@@ -25,7 +25,7 @@ concurrency:
 jobs:
   release:
     name: Package and publish
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 35
 
     steps:
@@ -39,7 +39,7 @@ jobs:
           hdiutil help | head -n 1
 
       - name: Install lint tools
-        run: brew install swiftlint swiftformat
+        run: bash .github/scripts/install-lint-tools.sh
 
       - name: Resolve version
         id: release
