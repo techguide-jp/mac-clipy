@@ -12,6 +12,7 @@ public final class ClipboardMonitor {
 
     private var timer: Timer?
     private var lastChangeCount: Int
+    private var activeBundleID: String?
 
     public init(
         store: ClipboardStore,
@@ -28,6 +29,7 @@ public final class ClipboardMonitor {
 
     public func start() {
         stop()
+        activeBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         lastChangeCount = pasteboard.changeCount
         timer = Timer.scheduledTimer(withTimeInterval: AppConstants.ClipboardMonitor.pollingInterval, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -42,12 +44,25 @@ public final class ClipboardMonitor {
     }
 
     public func setPaused(_ paused: Bool) {
+        if isPaused, !paused {
+            // 停止中にタイマーが一度も動かなくても、再開前のコピーは取り込まない。
+            lastChangeCount = pasteboard.changeCount
+        }
         isPaused = paused
+    }
+
+    func applicationDidActivate(bundleIdentifier: String?) {
+        defer { activeBundleID = bundleIdentifier }
+        // 次の監視より先に除外アプリを離れても、その間のコピーを移動先の履歴にしない。
+        if activeBundleID != bundleIdentifier, isExcluded(activeBundleID, in: excludedBundleIdentifiers()) {
+            lastChangeCount = pasteboard.changeCount
+        }
     }
 
     @discardableResult
     public func copyToPasteboard(_ item: ClipboardItem) throws -> ClipboardItem {
-        let updatedItem = try store.markUsed(id: item.id) ?? item
+        // 履歴ファイルを保護中でも、正常なお気に入りの貼り付けは使える。
+        let updatedItem = store.canWrite ? try store.markUsed(id: item.id) ?? item : item
         writeToPasteboard(updatedItem.content)
         onChange()
         return updatedItem
@@ -69,7 +84,7 @@ public final class ClipboardMonitor {
 
     @discardableResult
     private func poll(sourceBundleID: String?) -> Bool {
-        guard !isPaused else {
+        guard !isPaused, store.canWrite else {
             return false
         }
 
@@ -80,15 +95,18 @@ public final class ClipboardMonitor {
 
         lastChangeCount = changeCount
 
-        guard let content = pasteboard.string(forType: .string) else {
-            return false
-        }
-
         let policy = ClipboardCapturePolicy(
             excludedBundleIdentifiers: excludedBundleIdentifiers(),
             maxItemSize: store.maxItemSize
         )
-        guard policy.shouldCapture(content: content, sourceBundleID: sourceBundleID) else {
+        // 切り替え通知よりショートカットが先に届く場合も、直前の除外アプリを考慮する。
+        guard let sourceBundleID,
+              !isExcluded(activeBundleID, in: policy.excludedBundleIdentifiers),
+              !isExcluded(sourceBundleID, in: policy.excludedBundleIdentifiers),
+              canReadItems(excluding: policy.excludedBundleIdentifiers),
+              let content = pasteboard.string(forType: .string),
+              pasteboard.changeCount == changeCount,
+              policy.shouldCapture(content: content, sourceBundleID: sourceBundleID) else {
             return false
         }
 
@@ -102,6 +120,29 @@ public final class ClipboardMonitor {
         }
 
         return false
+    }
+
+    private func isExcluded(_ identifier: String?, in excluded: [String]) -> Bool {
+        if identifier == "jp.techguide.macclipy.development",
+           SettingsDefaults.isExcluded(bundleIdentifier: SettingsDefaults.currentBundleIdentifier, in: excluded) {
+            return true
+        }
+        return SettingsDefaults.isExcluded(bundleIdentifier: identifier, in: excluded)
+    }
+
+    private func canReadItems(excluding excluded: [String]) -> Bool {
+        guard let items = pasteboard.pasteboardItems, !items.isEmpty else { return false }
+        let source = NSPasteboard.PasteboardType("org.nspasteboard.source")
+        // string(forType:) は複数項目を結合するため、どれか一つでも機密なら本文を読まない。
+        return items.allSatisfy { item in
+            let types = item.types
+            guard !types.contains(.init("org.nspasteboard.ConcealedType")),
+                  !types.contains(.init("org.nspasteboard.TransientType")) else { return false }
+            guard types.contains(source) else { return true }
+            guard let identifier = item.string(forType: source)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !identifier.isEmpty else { return false }
+            return !isExcluded(identifier, in: excluded)
+        }
     }
 
     private func writeToPasteboard(_ content: String) {

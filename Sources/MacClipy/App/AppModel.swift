@@ -104,14 +104,7 @@ final class AppModel {
             self?.recordEngagement(at: date)
         }
         settingsWindowController = SettingsWindowController(appModel: self)
-        monthlyMessageWindowController = MonthlyMessageWindowController(center: monthlyMessageCenter)
-        monthlyMessageCenter.onAutomaticPresentation = { [weak self] in
-            guard let self, !Defaults[.isOnboardingPending], NSApp.keyWindow == nil, NSApp.modalWindow == nil else {
-                return false
-            }
-            monthlyMessageWindowController?.show(automatically: true)
-            return true
-        }
+        setupMonthlyMessages()
         onboardingWindowController = OnboardingWindowController(
             isAccessibilityTrusted: { PasteController.isAccessibilityTrusted },
             requestAccessibilityPermission: { PasteController.requestAccessibilityPermission() },
@@ -125,16 +118,14 @@ final class AppModel {
         let previousCrashReport = developmentCrashReporter.startLaunch()
         let shouldShowOnboarding = OnboardingState.shouldPresentAtLaunch()
 
-        do {
-            try SettingsMigration.migrateIfNeeded()
-            settingsModel.reload()
-            try historyModel.load()
-            try favoritesModel.load()
-        } catch {
-            showAlert(title: L10n.tr("alert.initializationFailed.title"), message: error.localizedDescription)
+        let startup = LocalDataLoader.load(history: historyModel, favorites: favoritesModel)
+        settingsModel.reload()
+        if !startup.warnings.isEmpty {
+            showAlert(title: L10n.tr("alert.initializationFailed.title"), message: startup.warnings.joined(separator: "\n\n"))
         }
 
         setupClipboardMonitor()
+        monitor?.setPaused(startup.settingsFailed)
         setupFloatingPanel()
         setupStatusItem()
         setupKeyboardShortcuts()
@@ -161,6 +152,7 @@ final class AppModel {
     }
 
     func applicationDidActivate(_ application: NSRunningApplication) {
+        monitor?.applicationDidActivate(bundleIdentifier: application.bundleIdentifier)
         rememberPasteDestination(application)
     }
 
@@ -235,7 +227,9 @@ final class AppModel {
     }
 
     private func setupFloatingPanel() {
-        floatingPanelController = FloatingPanelController(model: historyPopupModel)
+        floatingPanelController = FloatingPanelController(model: historyPopupModel) { [weak self] in
+            self?.monthlyMessageCenter.retryAfterDismissal()
+        }
     }
 
     private func setupStatusItem() {
@@ -308,6 +302,7 @@ final class AppModel {
             case .alertFirstButtonReturn:
                 try historyModel.clear()
             case .alertSecondButtonReturn:
+                try favoritesModel.store.requireWritable()
                 try historyModel.clear()
                 try favoritesModel.store.clear()
                 favoritesModel.refreshFromStore()
@@ -438,6 +433,20 @@ final class AppModel {
 }
 
 extension AppModel {
+    private func setupMonthlyMessages() {
+        monthlyMessageWindowController = MonthlyMessageWindowController(center: monthlyMessageCenter)
+        monthlyMessageCenter.onMarkedPresented = { [weak self] in self?.refreshStatusMenu() }
+        monthlyMessageCenter.onAutomaticPresentation = { [weak self] in
+            guard let self, let monthlyMessageWindowController, !Defaults[.isOnboardingPending],
+                  onboardingWindowController?.isVisible != true, settingsWindowController?.isVisible != true,
+                  floatingPanelController?.isVisible != true, NSApp.keyWindow == nil, NSApp.modalWindow == nil else {
+                return false
+            }
+            monthlyMessageWindowController.show(automatically: true)
+            return true
+        }
+    }
+
     func showMonthlyMessage() {
         monthlyMessageWindowController?.show(automatically: false)
         monthlyMessageTask = Task { [weak self] in

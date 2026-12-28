@@ -4,9 +4,13 @@ import SwiftUI
 @MainActor
 final class FloatingPanelController: NSObject, NSWindowDelegate {
     private let panel: PopupPanel
+    var isVisible: Bool {
+        panel.isVisible
+    }
+
     private let model: HistoryPopupModel
 
-    init(model: HistoryPopupModel) {
+    init(model: HistoryPopupModel, onDismiss: @escaping () -> Void) {
         self.model = model
         panel = PopupPanel(
             contentRect: NSRect(origin: .zero, size: NSSize(width: 520, height: 460)),
@@ -18,6 +22,7 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
         super.init()
 
         panel.delegate = self
+        panel.onOrderOut = onDismiss
         panel.isReleasedWhenClosed = false
         panel.level = .floating
         panel.collectionBehavior = [.canJoinAllSpaces, .transient]
@@ -91,6 +96,13 @@ final class FloatingPanelController: NSObject, NSWindowDelegate {
 
 final class PopupPanel: NSPanel {
     var onKeyDown: ((NSEvent, Bool, Bool) -> Bool)?
+    var onOrderOut: (() -> Void)?
+
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        // キーになる前に隠したパネルでは、キー解除やウィンドウを閉じる通知が届かない。
+        onOrderOut?()
+    }
 
     override var canBecomeKey: Bool {
         true

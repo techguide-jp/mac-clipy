@@ -6,8 +6,7 @@ public final class ClipboardStore {
     public let maxItems: Int
     public let maxItemSize: Int
 
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
+    private let file: JSONStoreFile<[ClipboardItem]>
 
     public init(
         historyURL: URL = AppPaths.historyURL,
@@ -19,38 +18,29 @@ public final class ClipboardStore {
         self.maxItemSize = maxItemSize
         items = []
 
-        encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
+        file = JSONStoreFile(url: historyURL)
+    }
 
-        decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+    var canWrite: Bool {
+        file.canWrite
+    }
+
+    func requireWritable() throws {
+        try file.requireWritable()
     }
 
     public func load() throws {
-        guard FileManager.default.fileExists(atPath: historyURL.path) else {
-            items = []
-            return
-        }
-
-        let data = try Data(contentsOf: historyURL)
-        guard !data.isEmpty else {
-            items = []
-            return
-        }
-
-        items = try decoder.decode([ClipboardItem].self, from: data)
+        items = try file.load(or: [])
         trimToLimit()
     }
 
     public func save() throws {
-        try AppPaths.ensureParentDirectory(for: historyURL)
-        let data = try encoder.encode(items)
-        try data.write(to: historyURL, options: .atomic)
+        try file.save(items)
     }
 
     @discardableResult
     public func add(content: String, sourceBundleID: String?, at date: Date = Date()) throws -> ClipboardItem? {
+        try requireWritable()
         guard shouldStore(content: content) else {
             return nil
         }
@@ -83,6 +73,7 @@ public final class ClipboardStore {
 
     @discardableResult
     public func markUsed(id: UUID, at date: Date = Date()) throws -> ClipboardItem? {
+        try requireWritable()
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             return nil
         }
@@ -109,11 +100,13 @@ public final class ClipboardStore {
     }
 
     public func clear() throws {
+        try requireWritable()
         items.removeAll()
         try save()
     }
 
     public func delete(id: UUID) throws {
+        try requireWritable()
         items.removeAll { $0.id == id }
         try save()
     }

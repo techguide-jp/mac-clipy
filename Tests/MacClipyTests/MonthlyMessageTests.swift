@@ -1,3 +1,4 @@
+import AppKit
 import Defaults
 @testable import MacClipy
 import XCTest
@@ -65,15 +66,101 @@ final class MonthlyMessageTests: XCTestCase {
     }
 
     @MainActor
-    func testBusyUIKeepsUnreadUntilPresentationSucceeds() async throws {
+    func testWindowClosureRetriesOnceWithoutAnotherFetch() async throws {
+        let message = try fixture()
+        var fetches = 0
+        var blocked = true
+        var presentations = 0
+        var menuUpdates = 0
+        let center = MonthlyMessageCenter(allowsFetching: true, fetch: {
+            fetches += 1
+            return message
+        })
+        center.onAutomaticPresentation = {
+            guard !blocked else { return false }
+            presentations += 1
+            return true
+        }
+        center.onMarkedPresented = { menuUpdates += 1 }
+        await center.refresh()
+        XCTAssertTrue(center.hasUnreadMessage)
+        await postWindowEvent(NSWindow.didResignKeyNotification)
+        XCTAssertTrue(center.hasUnreadMessage)
+        NotificationCenter.default.post(name: NSWindow.willCloseNotification, object: nil)
+        blocked = false
+        await postWindowEvent(NSWindow.didEndSheetNotification)
+        await postWindowEvent(NSWindow.didResignKeyNotification)
+        XCTAssertFalse(center.hasUnreadMessage)
+        XCTAssertEqual(fetches, 1)
+        XCTAssertEqual(presentations, 1)
+        XCTAssertEqual(menuUpdates, 1)
+    }
+
+    @MainActor
+    func testHistoryPanelOrderOutRetriesOnResignKeyAlone() async throws {
         let message = try fixture()
         let center = MonthlyMessageCenter(allowsFetching: true, fetch: { message })
         center.onAutomaticPresentation = { false }
         await center.refresh()
-        XCTAssertTrue(center.hasUnreadMessage)
         center.onAutomaticPresentation = { true }
-        await center.refresh()
+        await postWindowEvent(NSWindow.didResignKeyNotification)
         XCTAssertFalse(center.hasUnreadMessage)
+    }
+
+    @MainActor
+    func testOrderingOutNonKeyPopupRetriesWithoutCloseNotification() async throws {
+        _ = NSApplication.shared
+        let message = try fixture()
+        let center = MonthlyMessageCenter(allowsFetching: true, fetch: { message })
+        let panel = PopupPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 90, height: 40),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.onOrderOut = { center.retryAfterDismissal() }
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        center.onAutomaticPresentation = { [weak panel] in panel?.isVisible == false }
+        await center.refresh()
+        XCTAssertTrue(center.hasUnreadMessage)
+        panel.cancelOperation(nil)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        XCTAssertFalse(center.hasUnreadMessage)
+    }
+
+    @MainActor
+    func testPendingPresentationHonorsOptOutReadStateAndMonthChange() async throws {
+        for action in ["disable", "manual", "month"] {
+            Defaults.Keys.monthlyMessageShownMonth.reset()
+            Defaults.Keys.monthlyMessagesEnabled.reset()
+            var date = Date()
+            let message = try fixture()
+            let center = MonthlyMessageCenter(allowsFetching: true, fetch: { message }, now: { date })
+            center.onAutomaticPresentation = { false }
+            await center.refresh()
+            XCTAssertTrue(center.hasUnreadMessage)
+            center.onAutomaticPresentation = { XCTFail("Unexpected retry after \(action)")
+                return true
+            }
+            switch action {
+            case "disable": center.isAutomaticMessagesEnabled = false
+            case "manual": center.markPresented()
+            default: date = date.addingTimeInterval(32 * 86400)
+            }
+            await postWindowEvent(NSWindow.willCloseNotification)
+            XCTAssertEqual(Defaults[.monthlyMessageShownMonth], action == "manual" ? message.month : "")
+        }
+    }
+
+    @MainActor
+    private func postWindowEvent(_ name: Notification.Name) async {
+        NotificationCenter.default.post(name: name, object: nil)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
     }
 
     @MainActor

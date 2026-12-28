@@ -6,6 +6,8 @@
 "alert.copy.title" = "Copied";
 "alert.hotKeyRegistrationFailed.title" = "Failed to register hot key";
 "alert.initializationFailed.title" = "Initialization failed";
+"alert.storeReadFailed.message" = "MacClipy could not read %@ and has stopped writing to this file. Restore the file, then restart MacClipy.";
+"alert.settingsReadFailed.message" = "MacClipy could not load the previous settings. History capture is paused. Check excluded apps before resuming.";
 "alert.pasteFailed.title" = "Paste failed";
 "alert.pasteDestinationActivationFailed.message" = "MacClipy could not reopen the last app, so the item was copied only. Press Command+V in the destination app to paste it.";
 "alert.pasteDestinationUnavailable.message" = "MacClipy could not determine the destination app, so the item was copied only. Press Command+V in the destination app to paste it.";

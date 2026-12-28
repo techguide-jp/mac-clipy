@@ -6,6 +6,8 @@
 "alert.copy.title" = "コピーしました";
 "alert.hotKeyRegistrationFailed.title" = "ホットキー登録に失敗しました";
 "alert.initializationFailed.title" = "初期化に失敗しました";
+"alert.storeReadFailed.message" = "%@ を読み込めなかったため、このファイルへの保存を停止しました。ファイルを復旧してからMacClipyを再起動してください。";
+"alert.settingsReadFailed.message" = "以前の設定を読み込めなかったため、履歴の自動保存を一時停止しました。除外アプリを確認してから再開してください。";
 "alert.pasteFailed.title" = "貼り付けに失敗しました";
 "alert.pasteDestinationActivationFailed.message" = "最後に操作していたアプリを開けなかったため、コピーだけ行いました。貼り付け先でCommand+Vを押してください。";
 "alert.pasteDestinationUnavailable.message" = "貼り付け先のアプリを確認できなかったため、コピーだけ行いました。貼り付け先でCommand+Vを押してください。";

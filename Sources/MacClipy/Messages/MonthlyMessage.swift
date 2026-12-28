@@ -22,20 +22,38 @@ enum MonthlyMessageCalendar {
     }
 }
 
-@MainActor
 enum MonthlyMessageHTTPClient {
+    private static let byteLimit = 32000
+
     static func fetch() async throws -> MonthlyMessage {
+        // 公式配信先からのリダイレクトは許可しない。
+        let session = AnalyticsURLSessionFactory.make()
+        defer { session.invalidateAndCancel() }
+        return try await fetch(using: session)
+    }
+
+    static func fetch(using session: URLSession) async throws -> MonthlyMessage {
         guard let url = URL(string: "https://techguide.jp/api/macclipy/monthly/") else {
             throw URLError(.badURL)
         }
-        // 公式配信先以外に遷移させず、通信失敗を「当月のカスタムなし」と扱わない。
-        let session = AnalyticsURLSessionFactory.make()
-        defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
-        guard let response = response as? HTTPURLResponse, response.statusCode == 200, data.count <= 32000 else {
+        let (bytes, response) = try await session.bytes(for: request)
+        defer { bytes.task.cancel() }
+        guard let response = response as? HTTPURLResponse, response.statusCode == 200,
+              response.expectedContentLength <= Int64(byteLimit) else {
             throw URLError(.badServerResponse)
+        }
+        if let length = response.value(forHTTPHeaderField: "Content-Length") {
+            guard let size = Int(length), (0 ... byteLimit).contains(size) else {
+                throw URLError(.badServerResponse)
+            }
+        }
+        // Content-Length が省略された応答や展開後に上限を超える本文も、受信中に打ち切る。
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < byteLimit else { throw URLError(.badServerResponse) }
+            data.append(byte)
         }
         return try JSONDecoder().decode(MonthlyMessage.self, from: data)
     }
