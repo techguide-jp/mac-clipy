@@ -7,6 +7,9 @@ final class OnboardingWindowController: NSObject, NSWindowDelegate {
     private let requestAccessibilityPermission: () -> Bool
     private let onDismiss: () -> Void
     private var window: NSWindow?
+    var isVisible: Bool {
+        window?.isVisible == true
+    }
 
     init(
         isAccessibilityTrusted: @escaping () -> Bool,

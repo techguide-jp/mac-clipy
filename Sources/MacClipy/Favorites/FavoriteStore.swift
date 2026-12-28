@@ -4,19 +4,13 @@ public final class FavoriteStore {
     public private(set) var data: FavoriteData
     public let favoritesURL: URL
 
-    private let encoder: JSONEncoder
-    private let decoder: JSONDecoder
+    private let file: JSONStoreFile<FavoriteData>
 
     public init(favoritesURL: URL = AppPaths.favoritesURL) {
         self.favoritesURL = favoritesURL
         data = FavoriteData()
 
-        encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-
-        decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        file = JSONStoreFile(url: favoritesURL)
     }
 
     public var items: [FavoriteItem] {
@@ -38,26 +32,17 @@ public final class FavoriteStore {
         data.memberships.filter { $0.deletedAt == nil }
     }
 
+    func requireWritable() throws {
+        try file.requireWritable()
+    }
+
     public func load() throws {
-        guard FileManager.default.fileExists(atPath: favoritesURL.path) else {
-            data = FavoriteData()
-            return
-        }
-
-        let fileData = try Data(contentsOf: favoritesURL)
-        guard !fileData.isEmpty else {
-            data = FavoriteData()
-            return
-        }
-
-        data = try decoder.decode(FavoriteData.self, from: fileData)
+        data = try file.load(or: FavoriteData())
         normalizeSortOrders()
     }
 
     public func save() throws {
-        try AppPaths.ensureParentDirectory(for: favoritesURL)
-        let fileData = try encoder.encode(data)
-        try fileData.write(to: favoritesURL, options: .atomic)
+        try file.save(data)
     }
 
     public func favorite(for item: ClipboardItem) -> FavoriteItem? {
@@ -88,6 +73,7 @@ public final class FavoriteStore {
         displayTitle: String? = nil,
         at date: Date = Date()
     ) throws -> FavoriteItem {
+        try requireWritable()
         if let existing = favorite(for: item) {
             return existing
         }
@@ -115,6 +101,7 @@ public final class FavoriteStore {
         displayTitle: String? = nil,
         at date: Date = Date()
     ) throws -> FavoriteItem {
+        try requireWritable()
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw FavoriteStoreError.emptyContent
         }
@@ -141,6 +128,7 @@ public final class FavoriteStore {
     }
 
     public func removeFavorite(id: UUID) throws {
+        try requireWritable()
         guard let index = data.items.firstIndex(where: { $0.id == id && $0.deletedAt == nil }) else {
             throw FavoriteStoreError.favoriteNotFound
         }
@@ -153,6 +141,7 @@ public final class FavoriteStore {
     }
 
     public func markUsed(id: UUID, at date: Date = Date()) throws {
+        try requireWritable()
         guard let index = data.items.firstIndex(where: { $0.id == id && $0.deletedAt == nil }) else {
             throw FavoriteStoreError.favoriteNotFound
         }
@@ -171,6 +160,7 @@ public final class FavoriteStore {
     }
 
     public func updateFavorite(id: UUID, displayTitle: String, content: String) throws {
+        try requireWritable()
         guard !content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw FavoriteStoreError.emptyContent
         }
@@ -197,6 +187,7 @@ public final class FavoriteStore {
 
     @discardableResult
     public func createFolder(named name: String, at date: Date = Date()) throws -> FavoriteFolder {
+        try requireWritable()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw FavoriteStoreError.emptyName
@@ -214,6 +205,7 @@ public final class FavoriteStore {
     }
 
     public func renameFolder(id: UUID, name: String, at date: Date = Date()) throws {
+        try requireWritable()
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             throw FavoriteStoreError.emptyName
@@ -229,6 +221,7 @@ public final class FavoriteStore {
     }
 
     public func deleteFolder(id: UUID, at date: Date = Date()) throws {
+        try requireWritable()
         guard let index = data.folders.firstIndex(where: { $0.id == id && $0.deletedAt == nil }) else {
             throw FavoriteStoreError.folderNotFound
         }
@@ -242,6 +235,7 @@ public final class FavoriteStore {
     }
 
     public func moveFolder(id: UUID, by offset: Int) throws {
+        try requireWritable()
         let sorted = folders
         guard let currentIndex = sorted.firstIndex(where: { $0.id == id }) else {
             throw FavoriteStoreError.folderNotFound
@@ -267,6 +261,7 @@ public final class FavoriteStore {
     }
 
     public func addFavorite(id favoriteID: UUID, to folderID: UUID, at date: Date = Date()) throws {
+        try requireWritable()
         guard items.contains(where: { $0.id == favoriteID }) else {
             throw FavoriteStoreError.favoriteNotFound
         }
@@ -285,6 +280,7 @@ public final class FavoriteStore {
     }
 
     public func removeFavorite(id favoriteID: UUID, from folderID: UUID, at date: Date = Date()) throws {
+        try requireWritable()
         var removed = false
         for index in data.memberships.indices
             where data.memberships[index].favoriteItemID == favoriteID
@@ -338,6 +334,7 @@ public final class FavoriteStore {
     }
 
     public func clear() throws {
+        try requireWritable()
         data = FavoriteData()
         try save()
     }

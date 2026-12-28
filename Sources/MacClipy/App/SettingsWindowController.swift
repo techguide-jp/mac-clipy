@@ -5,6 +5,9 @@ import SwiftUI
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     private weak var appModel: AppModel?
     private var window: NSWindow?
+    var isVisible: Bool {
+        window?.isVisible == true
+    }
 
     init(appModel: AppModel) {
         self.appModel = appModel

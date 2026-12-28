@@ -1,3 +1,4 @@
+import AppKit
 import Defaults
 import Foundation
 import Observation
@@ -15,11 +16,16 @@ final class MonthlyMessageCenter {
     var isLoading = false
     var errorMessage = ""
     var isAutomaticMessagesEnabled: Bool {
-        didSet { Defaults[.monthlyMessagesEnabled] = isAutomaticMessagesEnabled }
+        didSet {
+            Defaults[.monthlyMessagesEnabled] = isAutomaticMessagesEnabled
+            if !isAutomaticMessagesEnabled { presentationPending = false }
+        }
     }
 
     let allowsFetching: Bool
     @ObservationIgnored var onAutomaticPresentation: (() -> Bool)?
+    @ObservationIgnored var onMarkedPresented: (() -> Void)?
+    @ObservationIgnored private var presentationPending = false
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private var lastSuccessfulFetch: Date?
@@ -35,6 +41,11 @@ final class MonthlyMessageCenter {
         self.fetch = fetch
         self.now = now
         isAutomaticMessagesEnabled = Defaults[.monthlyMessagesEnabled]
+        if allowsFetching {
+            for name in [NSWindow.willCloseNotification, NSWindow.didResignKeyNotification, NSWindow.didEndSheetNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(windowDidFinish(_:)), name: name, object: nil)
+            }
+        }
     }
 
     var hasUnreadMessage: Bool {
@@ -48,6 +59,7 @@ final class MonthlyMessageCenter {
         let date = now()
         let month = MonthlyMessageCalendar.month(at: date)
         if requestedMonth != month {
+            presentationPending = false
             requestedMonth = month
             message = nil
             lastSuccessfulFetch = nil
@@ -83,12 +95,31 @@ final class MonthlyMessageCenter {
     }
 
     func markPresented() {
-        guard let message, message.month == MonthlyMessageCalendar.month(at: now()) else { return }
+        presentationPending = false
+        guard let message, hasUnreadMessage else { return }
         Defaults[.monthlyMessageShownMonth] = message.month
+        onMarkedPresented?()
+    }
+
+    @objc private nonisolated func windowDidFinish(_: Notification) {
+        retryAfterDismissal()
+    }
+
+    nonisolated func retryAfterDismissal() {
+        // 閉じる通知の最中はまだキーウィンドウや初回ガイドの状態が更新されていない。
+        Task { @MainActor [weak self] in
+            guard let self, presentationPending else { return }
+            presentAutomaticallyIfNeeded()
+        }
     }
 
     private func presentAutomaticallyIfNeeded() {
-        guard isAutomaticMessagesEnabled, hasUnreadMessage, onAutomaticPresentation?() == true else { return }
+        presentationPending = false
+        guard isAutomaticMessagesEnabled, hasUnreadMessage, let onAutomaticPresentation else { return }
+        guard onAutomaticPresentation() else {
+            presentationPending = true
+            return
+        }
         markPresented()
     }
 }
