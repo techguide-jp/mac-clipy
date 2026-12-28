@@ -30,7 +30,7 @@ jobs:
           swift --version
 
       - name: Install lint tools
-        run: brew install swiftlint swiftformat
+        run: bash .github/scripts/install-lint-tools.sh
 
       - name: Run checks
         run: REQUIRE_SWIFTLINT=1 REQUIRE_SWIFTFORMAT=1 scripts/check.sh
