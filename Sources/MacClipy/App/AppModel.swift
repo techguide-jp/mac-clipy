@@ -80,6 +80,11 @@ final class AppModel {
         popupModel.onChoose = { [weak self] item in
             self?.copyAndPaste(item)
         }
+        popupModel.onSequenceStarted = { [weak self] in
+            guard let app = self?.pasteDestinationApplication, !app.isTerminated else { return }
+            NSApp.yieldActivation(to: app)
+            app.activate(from: .current, options: PasteController.previousApplicationActivationOptions)
+        }
         popupModel.onSettingsRequested = { [weak self] in
             self?.showSettings()
         }
@@ -157,6 +162,7 @@ final class AppModel {
     }
 
     func applicationDidConfirmRunning(at date: Date = Date()) async {
+        monitor?.purgeExpired()
         await anonymousAnalyticsRecorder?.recordRunning(at: date)
         await monthlyMessageCenter.refresh()
         refreshStatusMenu()
@@ -208,20 +214,20 @@ final class AppModel {
         statusItemController?.rebuild()
     }
 
+    func refreshHistory() {
+        historyModel.refreshFromStore()
+        floatingPanelController?.refresh()
+        refreshStatusMenu()
+    }
+
     private func setupClipboardMonitor() {
         monitor = ClipboardMonitor(
             store: historyModel.store,
             excludedBundleIdentifiers: { [weak self] in
                 self?.settingsModel.excludedBundleIdentifiers ?? SettingsDefaults.defaultExcludedBundleIdentifiers
             },
-            onChange: { [weak self] in
-                guard let self else {
-                    return
-                }
-                historyModel.refreshFromStore()
-                floatingPanelController?.refresh()
-                refreshStatusMenu()
-            }
+            shouldCaptureImages: { [weak self] in self?.settingsModel.captureImages == true },
+            onChange: { [weak self] in self?.refreshHistory() }
         )
         monitor?.start()
     }
@@ -239,6 +245,7 @@ final class AppModel {
             onCopyHistoryItem: { [weak self] item in
                 self?.useHistoryItemFromMenu(item)
             },
+            onPasteNext: { [weak self] in self?.pasteNext() },
             onShowHistory: { [weak self] in self?.showHistoryPopup() },
             onShowFavorites: { [weak self] in self?.showFavoritePopup() },
             onShowHelp: { [weak self] in self?.showKeyboardHelp() },
@@ -258,7 +265,9 @@ final class AppModel {
         controller.install()
         statusItemController = controller
     }
+}
 
+extension AppModel {
     private func setupKeyboardShortcuts() {
         KeyboardShortcuts.onKeyUp(for: .showHistory) { [weak self] in
             Task { @MainActor in
@@ -276,6 +285,28 @@ final class AppModel {
             Task { @MainActor in
                 self?.showKeyboardHelp()
             }
+        }
+        KeyboardShortcuts.onKeyUp(for: .pasteNext) { [weak self] in
+            guard SequenceShortcut.available != nil else { return }
+            Task { @MainActor in self?.pasteNext() }
+        }
+        updateSequenceShortcut()
+        historyModel.sequence.onPendingChange = { [weak self] activityChanged in
+            if activityChanged { self?.updateSequenceShortcut() }
+            self?.refreshStatusMenu()
+        }
+    }
+
+    func updateSequenceShortcut() {
+        SequenceShortcut.update(active: !historyModel.sequence.pendingIDs.isEmpty)
+    }
+
+    private func pasteNext() {
+        monitor?.purgeExpired()
+        historyModel.sequence.pasteNext(in: historyModel.items) { item in
+            rememberFrontmostApplication()
+            floatingPanelController?.close()
+            return copyAndPaste(item)
         }
     }
 
@@ -317,9 +348,10 @@ final class AppModel {
         }
     }
 
-    private func copyAndPaste(_ item: ClipboardItem) {
+    @discardableResult
+    private func copyAndPaste(_ item: ClipboardItem) -> Bool {
         guard let monitor else {
-            return
+            return false
         }
 
         do {
@@ -327,7 +359,7 @@ final class AppModel {
             historyModel.refreshFromStore()
             switch PasteController.pasteIntoPreviousApplication(pasteDestinationApplication) {
             case .scheduled:
-                break
+                return true
             case .permissionRequired:
                 showAccessibilityPermissionAlert()
             case .destinationUnavailable:
@@ -344,6 +376,7 @@ final class AppModel {
         } catch {
             showAlert(title: L10n.tr("alert.pasteFailed.title"), message: error.localizedDescription)
         }
+        return false
     }
 
     func useHistoryItemFromMenu(_ item: ClipboardItem) {

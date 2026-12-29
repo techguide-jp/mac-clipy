@@ -17,6 +17,11 @@ extension KeyboardShortcuts.Name {
         "showHelp",
         default: KeyboardShortcuts.Shortcut(.slash, modifiers: [.command, .shift])
     )
+
+    static let pasteNext = Self(
+        "pasteNext",
+        default: KeyboardShortcuts.Shortcut(.v, modifiers: [.control, .command])
+    )
 }
 
 enum LegacyShortcutConverter {

@@ -57,6 +57,7 @@ final class HistoryPopupModel {
     }
 
     var mode: Mode = .all
+    private(set) var contentFilter: HistoryContentFilter = .all
     var folderFilter: FavoriteFolderFilter = .all
     var selectedRow = 0
     var revision = 0
@@ -65,6 +66,7 @@ final class HistoryPopupModel {
     var isShowingFavoriteNamePrompt = false
 
     var onChoose: ((ClipboardItem) -> Void)?
+    var onSequenceStarted: (() -> Void)?
     var onClose: (() -> Void)?
     var onSettingsRequested: (() -> Void)?
     var onHelpRequested: (() -> Void)?
@@ -90,10 +92,36 @@ final class HistoryPopupModel {
         !favoritesModel.search("", folderFilter: .unclassified).isEmpty
     }
 
+    var sequence: PasteSequence {
+        historyModel.sequence
+    }
+
+    var sequenceIDs: [UUID] {
+        sequence.isSelecting ? sequence.orderedIDs(in: historyModel.items) : sequence.pendingIDs
+    }
+
+    func startSequence() {
+        guard mode == .all, sequence.start(in: historyModel.items) else { return }
+        close()
+        onSequenceStarted?()
+    }
+
+    func imageURL(for item: ClipboardItem) -> URL? {
+        historyModel.store.imageURL(for: item)
+    }
+
+    func selectContentFilter(_ filter: HistoryContentFilter) {
+        contentFilter = filter
+        selectedRow = 0
+        refresh()
+    }
+
     func prepare(initialMode: HistoryPopupInitialMode) {
         isTrackingPresentation = false
         didRecordSearchSession = false
         query = ""
+        contentFilter = .all
+        sequence.discardDraft()
         mode = initialMode == .favorites ? .favorites : .all
         folderFilter = .all
         selectedRow = 0
@@ -112,7 +140,16 @@ final class HistoryPopupModel {
         revision += 1
     }
 
+    func cancelSelectionOrClose() {
+        if sequence.isSelecting {
+            sequence.discardDraft()
+        } else {
+            close()
+        }
+    }
+
     func close() {
+        sequence.discardDraft()
         isTrackingPresentation = false
         onClose?()
     }
@@ -128,7 +165,9 @@ final class HistoryPopupModel {
     }
 
     func selectMode(_ nextMode: Mode) {
+        guard !sequence.isSelecting else { return }
         mode = nextMode
+        if mode == .favorites, contentFilter == .image { contentFilter = .all }
         if nextMode == .all {
             folderFilter = .all
         }
@@ -137,6 +176,8 @@ final class HistoryPopupModel {
     }
 
     func selectFolderFilter(_ nextFilter: FavoriteFolderFilter) {
+        guard !sequence.isSelecting else { return }
+        if contentFilter == .image { contentFilter = .all }
         guard isAvailableFolderFilter(nextFilter) else {
             folderFilter = .all
             mode = .favorites
@@ -251,11 +292,13 @@ final class HistoryPopupModel {
     private func makeResults() -> [HistoryPopupResult] {
         switch mode {
         case .all:
-            historyModel.search(query).map { item in
-                HistoryPopupResult.historyItem(item, favorite: favoritesModel.favorite(for: item))
+            historyModel.search(query).filter(contentFilter.matches).map { item in
+                HistoryPopupResult.historyItem(item, favorite: item.image == nil ? favoritesModel.favorite(for: item) : nil)
             }
         case .favorites:
-            favoritesModel.search(query, folderFilter: folderFilter).map { favorite in
+            favoritesModel.search(query, folderFilter: folderFilter).filter {
+                contentFilter.matches($0.clipboardItem)
+            }.map { favorite in
                 let folderNames: [String]? = if folderFilter == .all {
                     resolvedFolderNames(for: favorite.id)
                 } else {
@@ -275,6 +318,10 @@ final class HistoryPopupModel {
 
     private func choose(_ result: HistoryPopupResult, selectedRow row: Int) {
         selectedRow = row
+        if sequence.isSelecting {
+            sequence.toggle(result.id)
+            return
+        }
         if let favorite = result.favorite {
             try? favoritesModel.store.markUsed(id: favorite.id)
             favoritesModel.refreshFromStore()
@@ -290,6 +337,7 @@ final class HistoryPopupModel {
     }
 
     private func toggleFavorite(_ result: HistoryPopupResult) {
+        guard result.item.image == nil, !sequence.isSelecting else { return }
         do {
             if let favorite = result.favorite {
                 try favoritesModel.store.removeFavorite(id: favorite.id)

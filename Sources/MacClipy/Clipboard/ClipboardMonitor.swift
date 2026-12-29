@@ -8,6 +8,7 @@ public final class ClipboardMonitor {
     private let pasteboard: NSPasteboard
     private let store: ClipboardStore
     private let excludedBundleIdentifiers: () -> [String]
+    private let shouldCaptureImages: () -> Bool
     private let onChange: () -> Void
 
     private var timer: Timer?
@@ -18,11 +19,13 @@ public final class ClipboardMonitor {
         store: ClipboardStore,
         excludedBundleIdentifiers: @escaping () -> [String],
         pasteboard: NSPasteboard = .general,
+        shouldCaptureImages: @escaping () -> Bool = { true },
         onChange: @escaping () -> Void
     ) {
         self.store = store
         self.excludedBundleIdentifiers = excludedBundleIdentifiers
         self.pasteboard = pasteboard
+        self.shouldCaptureImages = shouldCaptureImages
         self.onChange = onChange
         lastChangeCount = pasteboard.changeCount
     }
@@ -62,8 +65,20 @@ public final class ClipboardMonitor {
     @discardableResult
     public func copyToPasteboard(_ item: ClipboardItem) throws -> ClipboardItem {
         // 履歴ファイルを保護中でも、正常なお気に入りの貼り付けは使える。
+        let stagedImage = try item.image.map { image in
+            let data = try store.imageData(for: item)
+            let value = NSPasteboardItem()
+            guard value.setData(data, forType: image.format.pasteboardType) else { throw ClipboardImageError.cannotCopy }
+            return value
+        }
         let updatedItem = store.canWrite ? try store.markUsed(id: item.id) ?? item : item
-        writeToPasteboard(updatedItem.content)
+        if let stagedImage {
+            pasteboard.clearContents()
+            guard pasteboard.writeObjects([stagedImage]) else { throw ClipboardImageError.cannotCopy }
+            lastChangeCount = pasteboard.changeCount
+        } else {
+            writeToPasteboard(updatedItem.content)
+        }
         onChange()
         return updatedItem
     }
@@ -84,6 +99,7 @@ public final class ClipboardMonitor {
 
     @discardableResult
     private func poll(sourceBundleID: String?) -> Bool {
+        purgeExpired()
         guard !isPaused, store.canWrite else {
             return false
         }
@@ -103,23 +119,37 @@ public final class ClipboardMonitor {
         guard let sourceBundleID,
               !isExcluded(activeBundleID, in: policy.excludedBundleIdentifiers),
               !isExcluded(sourceBundleID, in: policy.excludedBundleIdentifiers),
-              canReadItems(excluding: policy.excludedBundleIdentifiers),
-              let content = pasteboard.string(forType: .string),
-              pasteboard.changeCount == changeCount,
-              policy.shouldCapture(content: content, sourceBundleID: sourceBundleID) else {
+              canReadItems(excluding: policy.excludedBundleIdentifiers) else {
             return false
         }
 
         do {
-            if try store.add(content: content, sourceBundleID: sourceBundleID) != nil {
-                onChange()
-                return true
+            if shouldCaptureImages(), let items = pasteboard.pasteboardItems, items.count == 1,
+               let item = items.first, !item.types.contains(.fileURL),
+               let format = ClipboardImage.Format.allCases.first(where: { item.types.contains($0.pasteboardType) }) {
+                guard let data = item.data(forType: format.pasteboardType),
+                      pasteboard.changeCount == changeCount,
+                      try store.addImage(data, sourceBundleID: sourceBundleID) != nil else { return false }
+            } else {
+                guard let content = pasteboard.string(forType: .string),
+                      pasteboard.changeCount == changeCount,
+                      policy.shouldCapture(content: content, sourceBundleID: sourceBundleID),
+                      try store.add(content: content, sourceBundleID: sourceBundleID) != nil else { return false }
             }
+            onChange()
+            return true
         } catch {
             NSLog("MacClipy failed to store clipboard item: \(error.localizedDescription)")
+            return false
         }
+    }
 
-        return false
+    func purgeExpired() {
+        do {
+            if try store.purgeExpired() { onChange() }
+        } catch {
+            NSLog("MacClipy failed to remove expired items: \(error.localizedDescription)")
+        }
     }
 
     private func isExcluded(_ identifier: String?, in excluded: [String]) -> Bool {

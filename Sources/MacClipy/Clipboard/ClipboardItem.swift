@@ -9,6 +9,13 @@ public struct ClipboardItem: Codable, Equatable, Identifiable {
     public var lastUsedAt: Date
     public var useCount: Int
     public var checksum: String
+    // v0.1.19 以前の履歴には存在しない。再貼り付けで保存期間を延長しない。
+    var lastCopiedAt: Date?
+    var image: ClipboardImage?
+
+    var copiedAt: Date {
+        lastCopiedAt ?? createdAt
+    }
 
     public init(
         id: UUID = UUID(),
@@ -34,6 +41,9 @@ public struct ClipboardItem: Codable, Equatable, Identifiable {
     }
 
     public var menuTitle: String {
+        if let image {
+            return L10n.tr("history.image.title", image.width, image.height)
+        }
         let collapsed = content
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
