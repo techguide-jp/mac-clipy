@@ -308,7 +308,7 @@ private struct GeneralSettingsView: View {
                 settingRow(title: L10n.tr("settings.history.retention")) {
                     Picker(
                         L10n.tr("settings.history.retention"),
-                        selection: Binding(get: { historyModel.retention }, set: changeRetention)
+                        selection: Binding(get: { historyModel.retention }, set: { changeRetention($0) })
                     ) {
                         ForEach(HistoryRetention.allCases, id: \.self) { value in
                             Text(verbatim: value.title).tag(value)

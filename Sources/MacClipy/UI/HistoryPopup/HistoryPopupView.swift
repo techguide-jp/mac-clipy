@@ -68,7 +68,7 @@ struct HistoryPopupView: View {
 
     private var filters: some View {
         HStack(spacing: 10) {
-            Picker(selection: Binding(get: { model.mode }, set: model.selectMode)) {
+            Picker(selection: Binding(get: { model.mode }, set: { model.selectMode($0) })) {
                 Text(L10n.tr("historyPopup.filter.all")).tag(HistoryPopupModel.Mode.all)
                 Text(L10n.tr("historyPopup.filter.favorites")).tag(HistoryPopupModel.Mode.favorites)
             } label: {
@@ -89,7 +89,7 @@ struct HistoryPopupView: View {
     }
 
     private var folderPicker: some View {
-        Picker(selection: Binding(get: { model.folderFilter }, set: model.selectFolderFilter)) {
+        Picker(selection: Binding(get: { model.folderFilter }, set: { model.selectFolderFilter($0) })) {
             Text(L10n.tr("historyPopup.folders.all")).tag(FavoriteFolderFilter.all)
             if model.showsUnclassifiedFolder {
                 Text(L10n.tr("historyPopup.folders.unclassified")).tag(FavoriteFolderFilter.unclassified)
