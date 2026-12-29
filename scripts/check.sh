@@ -68,7 +68,11 @@ test "$(plutil -extract LSMinimumSystemVersion raw dist/MacClipy.app/Contents/In
 test "$(plutil -extract SUFeedURL raw dist/MacClipy.app/Contents/Info.plist)" = "$EXPECTED_SPARKLE_FEED_URL"
 test "$(plutil -extract SUPublicEDKey raw dist/MacClipy.app/Contents/Info.plist)" = "$EXPECTED_SPARKLE_PUBLIC_ED_KEY"
 test "$(plutil -extract SUEnableAutomaticChecks raw dist/MacClipy.app/Contents/Info.plist)" = "true"
-test "$(plutil -extract SUAutomaticallyUpdate raw dist/MacClipy.app/Contents/Info.plist)" = "false"
+if [[ "$SIGNING_MODE" == "developer-id" ]]; then
+  test "$(plutil -extract SUAutomaticallyUpdate raw dist/MacClipy.app/Contents/Info.plist)" = "true"
+else
+  test "$(plutil -extract SUAutomaticallyUpdate raw dist/MacClipy.app/Contents/Info.plist)" = "false"
+fi
 test "$(plutil -extract SUVerifyUpdateBeforeExtraction raw dist/MacClipy.app/Contents/Info.plist)" = "true"
 test "$(plutil -extract MacClipyAnalyticsEndpoint raw dist/MacClipy.app/Contents/Info.plist)" = "$EXPECTED_ANALYTICS_ENDPOINT"
 if [[ "$EXPECTED_ANALYTICS_ENABLED" == "1" ]]; then

@@ -36,6 +36,10 @@ if [[ "$SIGNING_MODE" == "developer-id" ]]; then
     echo "SPARKLE_PUBLIC_ED_KEY is required for Developer ID distribution." >&2
     exit 1
   fi
+  AUTOMATIC_UPDATE_PLIST_VALUE="<true/>"
+else
+  # 開発版は正式版と Bundle ID・署名が異なるため、公開中の更新を自動取得しない。
+  AUTOMATIC_UPDATE_PLIST_VALUE="<false/>"
 fi
 
 if [[ "$ANALYTICS_ENABLED" != "0" && "$ANALYTICS_ENABLED" != "1" ]]; then
@@ -160,7 +164,7 @@ cat > "$CONTENTS_DIR/Info.plist" <<PLIST
   <key>SUPublicEDKey</key>
   <string>${SPARKLE_PUBLIC_ED_KEY}</string>
   <key>SUAutomaticallyUpdate</key>
-  <false/>
+  ${AUTOMATIC_UPDATE_PLIST_VALUE}
   <key>SUVerifyUpdateBeforeExtraction</key>
   <true/>
 </dict>
