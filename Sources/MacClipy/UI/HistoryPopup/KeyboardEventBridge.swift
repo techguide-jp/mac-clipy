@@ -119,10 +119,14 @@ enum HistoryPopupKeyAction {
     ) -> Bool? {
         switch event.keyCode {
         case UInt16(kVK_Return):
-            model.chooseSelectedItem()
+            if event.modifierFlags.contains(.command), model.sequence.isSelecting {
+                model.startSequence()
+            } else {
+                model.chooseSelectedItem()
+            }
             return true
         case UInt16(kVK_Escape):
-            model.close()
+            model.cancelSelectionOrClose()
             return true
         case UInt16(kVK_DownArrow):
             model.moveSelection(by: 1)

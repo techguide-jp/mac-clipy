@@ -93,6 +93,10 @@ extension Defaults.Keys {
 @MainActor
 @Observable
 final class SettingsModel {
+    var captureImages = Defaults[.captureImages] {
+        didSet { Defaults[.captureImages] = captureImages }
+    }
+
     var excludedBundleIdentifiers: [String]
     var isAnonymousAnalyticsEnabled: Bool
     var statusMessage = ""
@@ -105,6 +109,7 @@ final class SettingsModel {
     }
 
     func reload() {
+        captureImages = Defaults[.captureImages]
         excludedBundleIdentifiers = SettingsDefaults.normalizedBundleIdentifiers(
             Defaults[.excludedBundleIdentifiers]
         )

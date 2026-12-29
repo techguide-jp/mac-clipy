@@ -10,10 +10,15 @@ struct SettingsView: View {
         TabView(selection: $appModel.selectedSettingsTab) {
             GeneralSettingsView(
                 settingsModel: appModel.settingsModel,
+                historyModel: appModel.historyModel,
                 updater: appModel.appUpdater,
                 monthlyMessageCenter: appModel.monthlyMessageCenter,
+                onHistoryChange: appModel.refreshHistory,
                 onShowMonthlyMessage: appModel.showMonthlyMessage,
-                onShortcutChange: appModel.refreshStatusMenu,
+                onShortcutChange: {
+                    appModel.updateSequenceShortcut()
+                    appModel.refreshStatusMenu()
+                },
                 onShowOnboarding: appModel.showOnboarding,
                 onShowKeyboardHelp: appModel.showKeyboardHelp
             )
@@ -129,8 +134,10 @@ private struct AboutSettingsView: View {
 
 private struct GeneralSettingsView: View {
     @Bindable var settingsModel: SettingsModel
+    let historyModel: ClipboardHistoryModel
     @Bindable var updater: AppUpdater
     @Bindable var monthlyMessageCenter: MonthlyMessageCenter
+    let onHistoryChange: () -> Void
     let onShowMonthlyMessage: () -> Void
     let onShortcutChange: () -> Void
     let onShowOnboarding: () -> Void
@@ -152,6 +159,8 @@ private struct GeneralSettingsView: View {
                     }
                 }
 
+                historySection
+
                 SettingsSection(
                     title: L10n.tr("settings.general.shortcuts.title"),
                     description: L10n.tr("settings.general.shortcuts.help"),
@@ -170,6 +179,10 @@ private struct GeneralSettingsView: View {
                                 for: .showFavorites,
                                 onChange: { _ in onShortcutChange() }
                             )
+                        }
+
+                        settingRow(title: L10n.tr("settings.sequenceShortcut.title")) {
+                            KeyboardShortcuts.Recorder(for: .pasteNext, onChange: { _ in onShortcutChange() })
                         }
 
                         settingRow(title: L10n.tr("settings.helpShortcut.title")) {
@@ -283,6 +296,59 @@ private struct GeneralSettingsView: View {
             .padding(.bottom, 28)
         }
         .scrollIndicators(.never)
+    }
+
+    private var historySection: some View {
+        SettingsSection(
+            title: L10n.tr("settings.history.title"),
+            description: L10n.tr("settings.history.help"),
+            systemImage: "clock.arrow.circlepath"
+        ) {
+            VStack(alignment: .leading, spacing: 10) {
+                settingRow(title: L10n.tr("settings.history.retention")) {
+                    Picker(
+                        L10n.tr("settings.history.retention"),
+                        selection: Binding(get: { historyModel.retention }, set: { changeRetention($0) })
+                    ) {
+                        ForEach(HistoryRetention.allCases, id: \.self) { value in
+                            Text(verbatim: value.title).tag(value)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 142, alignment: .leading)
+                }
+                settingRow(title: L10n.tr("settings.history.captureImages")) {
+                    Toggle(L10n.tr("settings.history.captureImages"), isOn: $settingsModel.captureImages)
+                        .labelsHidden()
+                }
+                Text(L10n.tr("settings.history.imageLimits"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func changeRetention(_ value: HistoryRetention) {
+        guard value != historyModel.retention else { return }
+        let count = historyModel.countExpiring(with: value)
+        if count > 0 {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L10n.tr("history.retention.confirm", count)
+            alert.informativeText = L10n.tr("history.retention.detail", value.title)
+            alert.addButton(withTitle: L10n.tr("button.cancel"))
+            alert.addButton(withTitle: L10n.tr("history.retention.apply")).hasDestructiveAction = true
+            guard alert.runModal() == .alertSecondButtonReturn else { return }
+        }
+        do {
+            try historyModel.updateRetention(value)
+            onHistoryChange()
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = L10n.tr("settings.status.saveFailed", error.localizedDescription)
+            alert.runModal()
+        }
     }
 
     private func settingRow(title: String, @ViewBuilder control: () -> some View) -> some View {

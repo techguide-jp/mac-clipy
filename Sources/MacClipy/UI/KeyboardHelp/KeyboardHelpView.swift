@@ -70,6 +70,10 @@ struct KeyboardHelpView: View {
                 actionKey: "keyboardHelp.global.favorites"
             ),
             HelpRow(
+                keys: SequenceShortcut.displayName,
+                actionKey: "keyboardHelp.global.pasteNext"
+            ),
+            HelpRow(
                 keys: KeyboardShortcutDisplay.displayName(for: .showHelp),
                 actionKey: "keyboardHelp.global.help"
             ),
@@ -82,6 +86,7 @@ struct KeyboardHelpView: View {
             HelpRow(keys: L10n.tr("keyboardHelp.key.type"), actionKey: "keyboardHelp.popup.search"),
             HelpRow(keys: "Up / Down", actionKey: "keyboardHelp.popup.moveSelection"),
             HelpRow(keys: "Return", actionKey: "keyboardHelp.popup.choose"),
+            HelpRow(keys: "Command + Return", actionKey: "keyboardHelp.popup.startSequence"),
             HelpRow(keys: "Esc", actionKey: "keyboardHelp.popup.close"),
             HelpRow(keys: "Left / Right", actionKey: "keyboardHelp.popup.switchScope"),
             HelpRow(keys: "Command + D", actionKey: "keyboardHelp.popup.toggleFavorite"),

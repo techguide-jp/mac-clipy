@@ -8,7 +8,11 @@ struct HistoryPopupView: View {
         VStack(spacing: 10) {
             header
             filters
+            contentFilters
             resultsList
+            if model.sequence.isSelecting {
+                selectionBar
+            }
         }
         .padding(14)
         .frame(width: 520, height: 460)
@@ -64,44 +68,114 @@ struct HistoryPopupView: View {
 
     private var filters: some View {
         HStack(spacing: 10) {
-            Picker(selection: $model.mode) {
+            Picker(selection: Binding(get: { model.mode }, set: { model.selectMode($0) })) {
                 Text(L10n.tr("historyPopup.filter.all")).tag(HistoryPopupModel.Mode.all)
                 Text(L10n.tr("historyPopup.filter.favorites")).tag(HistoryPopupModel.Mode.favorites)
             } label: {
                 Text(L10n.tr("historyPopup.filter.title"))
             }
             .pickerStyle(.segmented)
-            .frame(width: 220)
-            .onChange(of: model.mode) {
-                if model.mode == .all {
-                    model.folderFilter = .all
-                }
-                model.selectedRow = 0
-                model.refresh()
-            }
+            .labelsHidden()
+            .fixedSize()
+            .disabled(model.sequence.isSelecting)
 
-            Picker(selection: $model.folderFilter) {
-                Text(L10n.tr("historyPopup.folders.all")).tag(FavoriteFolderFilter.all)
-                if model.showsUnclassifiedFolder {
-                    Text(L10n.tr("historyPopup.folders.unclassified")).tag(FavoriteFolderFilter.unclassified)
+            Spacer(minLength: 0)
+            if model.mode == .favorites {
+                folderPicker
+            } else {
+                sequenceControls
+            }
+        }
+    }
+
+    private var folderPicker: some View {
+        Picker(selection: Binding(get: { model.folderFilter }, set: { model.selectFolderFilter($0) })) {
+            Text(L10n.tr("historyPopup.folders.all")).tag(FavoriteFolderFilter.all)
+            if model.showsUnclassifiedFolder {
+                Text(L10n.tr("historyPopup.folders.unclassified")).tag(FavoriteFolderFilter.unclassified)
+            }
+            ForEach(model.folders) { folder in
+                Text(verbatim: folder.name).tag(FavoriteFolderFilter.folder(folder.id))
+            }
+        } label: {
+            Text(L10n.tr("historyPopup.folders.title"))
+        }
+    }
+
+    private var contentFilters: some View {
+        HStack(spacing: 4) {
+            ForEach(HistoryContentFilter.allCases, id: \.self) { filter in
+                if filter != .image || model.mode == .all {
+                    let active = filter == model.contentFilter
+                    Button {
+                        model.selectContentFilter(filter)
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: filter.symbol)
+                                .accessibilityHidden(true)
+                            Text(verbatim: filter.title)
+                        }
+                        .lineLimit(1)
+                        .font(.system(size: 12, weight: active ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, minHeight: 26)
+                        .foregroundStyle(active ? Color.accentColor : Color.primary)
+                        .background(active ? Color.accentColor.opacity(0.14) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(active ? .isSelected : [])
                 }
-                ForEach(model.folders) { folder in
-                    Text(verbatim: folder.name).tag(FavoriteFolderFilter.folder(folder.id))
-                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.tr("history.kind.title"))
+    }
+
+    @ViewBuilder private var sequenceControls: some View {
+        if model.sequence.isSelecting {
+            Text(L10n.tr("sequence.selectHint"))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button(L10n.tr("button.cancel"), action: model.sequence.discardDraft)
+        } else if !model.sequence.pendingIDs.isEmpty {
+            Text(L10n.tr("sequence.remaining", model.sequence.pendingIDs.count, SequenceShortcut.displayName))
+                .font(.callout)
+                .monospacedDigit()
+            Button(L10n.tr("sequence.stopShort"), action: model.sequence.cancel)
+        } else {
+            Button(action: model.sequence.begin) {
+                Label(L10n.tr("sequence.begin"), systemImage: "list.number")
+            }
+            .disabled(model.results.isEmpty)
+        }
+    }
+
+    private var selectionBar: some View {
+        @Bindable var sequence = model.sequence
+        return HStack(spacing: 10) {
+            Picker(selection: $sequence.order) {
+                Text(L10n.tr("sequence.copied")).tag(PasteSequence.Order.copied)
+                Text(L10n.tr("sequence.selected")).tag(PasteSequence.Order.selected)
             } label: {
-                Text(L10n.tr("historyPopup.folders.title"))
+                Text(L10n.tr("sequence.order"))
             }
-            .disabled(model.mode == .all)
-            .onChange(of: model.folderFilter) {
-                model.mode = .favorites
-                model.selectedRow = 0
-                model.refresh()
-            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Spacer(minLength: 0)
+            Text(L10n.tr("sequence.shortcut", SequenceShortcut.displayName))
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button(L10n.tr("sequence.start", sequence.selectedIDs.count), action: model.startSequence)
+                .buttonStyle(.borderedProminent)
+                .disabled(sequence.selectedIDs.isEmpty)
+                .help(L10n.tr("sequence.startHint"))
         }
     }
 
     private var resultsList: some View {
         let results = model.results
+        let orderedIDs = model.sequenceIDs
 
         return ScrollViewReader { proxy in
             ScrollView {
@@ -109,13 +183,16 @@ struct HistoryPopupView: View {
                     if results.isEmpty {
                         Text(L10n.tr("historyPopup.noMatches"))
                             .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity, minHeight: 300)
+                            .frame(maxWidth: .infinity, minHeight: 210)
                     } else {
                         ForEach(results.indices, id: \.self) { row in
                             let result = results[row]
                             HistoryPopupRow(
                                 result: result,
                                 isSelected: row == model.selectedRow,
+                                isSelecting: model.sequence.isSelecting,
+                                number: orderedIDs.firstIndex(of: result.item.id).map { $0 + 1 },
+                                imageURL: model.imageURL(for: result.item),
                                 onChoose: {
                                     model.chooseItem(id: result.id)
                                 },
@@ -155,14 +232,46 @@ struct HistoryPopupView: View {
     }
 }
 
+private extension HistoryContentFilter {
+    var symbol: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .url: "link"
+        case .email: "envelope"
+        case .phone: "phone"
+        case .image: "photo"
+        }
+    }
+}
+
 private struct HistoryPopupRow: View {
     let result: HistoryPopupResult
     let isSelected: Bool
+    let isSelecting: Bool
+    let number: Int?
+    let imageURL: URL?
     let onChoose: () -> Void
     let onToggleFavorite: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
+            if let number {
+                Text(verbatim: String(number))
+                    .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(width: 24, height: 24)
+                    .background(Color.accentColor, in: Circle())
+                    .accessibilityLabel(L10n.tr("sequence.number", number))
+            } else if isSelecting {
+                Image(systemName: "circle")
+                    .font(.title2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 24)
+            }
+            if let imageURL {
+                HistoryThumbnail(url: imageURL)
+                    .id(imageURL)
+            }
             VStack(alignment: .leading, spacing: 2) {
                 Text(verbatim: result.title)
                     .font(.system(size: 13, weight: .medium))
@@ -188,16 +297,18 @@ private struct HistoryPopupRow: View {
 
             Spacer(minLength: 8)
 
-            Button {
-                onToggleFavorite()
-            } label: {
-                Image(systemName: result.favorite == nil ? "star" : "star.fill")
-                    .symbolRenderingMode(.monochrome)
-                    .foregroundColor(result.favorite == nil ? .secondary : .yellow)
-                    .accessibilityLabel(L10n.tr("favorites.toggle"))
+            if imageURL == nil, !isSelecting {
+                Button {
+                    onToggleFavorite()
+                } label: {
+                    Image(systemName: result.favorite == nil ? "star" : "star.fill")
+                        .symbolRenderingMode(.monochrome)
+                        .foregroundColor(result.favorite == nil ? .secondary : .yellow)
+                        .accessibilityLabel(L10n.tr("favorites.toggle"))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.tr("favorites.toggle"))
             }
-            .buttonStyle(.plain)
-            .help(L10n.tr("favorites.toggle"))
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
@@ -214,5 +325,33 @@ private struct HistoryPopupRow: View {
         .clipShape(RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture(perform: onChoose)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(.default, onChoose)
+    }
+}
+
+private struct HistoryThumbnail: View {
+    let url: URL
+    @State private var thumbnail: CGImage?
+
+    var body: some View {
+        Group {
+            if let thumbnail {
+                Image(decorative: thumbnail, scale: 1)
+                    .resizable()
+                    .scaledToFit()
+            } else {
+                Image(systemName: "photo")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 68, height: 48)
+        .background(Color.secondary.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .padding(.vertical, 4)
+        .accessibilityHidden(true)
+        .task {
+            thumbnail = await ClipboardThumbnailLoader.shared.load(url)
+        }
     }
 }

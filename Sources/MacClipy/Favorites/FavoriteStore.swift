@@ -74,6 +74,7 @@ public final class FavoriteStore {
         at date: Date = Date()
     ) throws -> FavoriteItem {
         try requireWritable()
+        guard item.image == nil else { throw FavoriteStoreError.emptyContent }
         if let existing = favorite(for: item) {
             return existing
         }

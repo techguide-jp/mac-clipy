@@ -37,6 +37,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     private let historyModel: ClipboardHistoryModel
     private let monitorState: () -> Bool
     private let onCopyHistoryItem: (ClipboardItem) -> Void
+    private let onPasteNext: () -> Void
     private let onShowHistory: () -> Void
     private let onShowFavorites: () -> Void
     private let onShowHelp: () -> Void
@@ -57,6 +58,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         historyModel: ClipboardHistoryModel,
         monitorState: @escaping () -> Bool,
         onCopyHistoryItem: @escaping (ClipboardItem) -> Void,
+        onPasteNext: @escaping () -> Void,
         onShowHistory: @escaping () -> Void,
         onShowFavorites: @escaping () -> Void,
         onShowHelp: @escaping () -> Void,
@@ -74,6 +76,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.historyModel = historyModel
         self.monitorState = monitorState
         self.onCopyHistoryItem = onCopyHistoryItem
+        self.onPasteNext = onPasteNext
         self.onShowHistory = onShowHistory
         self.onShowFavorites = onShowFavorites
         self.onShowHelp = onShowHelp
@@ -122,23 +125,52 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_: NSMenu) {
-        rebuild()
+        rebuild(previewImages: true)
     }
 
-    func rebuild() {
+    func rebuild(previewImages: Bool = false) {
         guard let menu = statusItem?.menu else {
             return
         }
 
         menu.removeAllItems()
-        addHistoryItems(to: menu)
+        addSequenceItems(to: menu)
+        addHistoryItems(to: menu, previewImages: previewImages)
         menu.addItem(.separator())
         addStatusItems(to: menu)
         menu.addItem(.separator())
         addCommandItems(to: menu)
     }
 
-    private func addHistoryItems(to menu: NSMenu) {
+    private func addSequenceItems(to menu: NSMenu) {
+        let remaining = historyModel.sequence.pendingIDs.count
+        statusItem?.length = remaining > 0 ? NSStatusItem.variableLength : Self.statusItemLength
+        if let button = statusItem?.button, button.image != nil {
+            button.imagePosition = remaining > 0 ? .imageLeading : .imageOnly
+            button.title = remaining > 0 ? " \(remaining)" : ""
+        }
+        guard remaining > 0 else { return }
+        let next = NSMenuItem(
+            title: L10n.tr("sequence.next", remaining, SequenceShortcut.displayName),
+            action: #selector(pasteNext), keyEquivalent: ""
+        )
+        next.target = self
+        menu.addItem(next)
+        let stop = NSMenuItem(title: L10n.tr("sequence.stop"), action: #selector(stopSequence), keyEquivalent: "")
+        stop.target = self
+        menu.addItem(stop)
+        menu.addItem(.separator())
+    }
+
+    @objc private func pasteNext() {
+        onPasteNext()
+    }
+
+    @objc private func stopSequence() {
+        historyModel.sequence.cancel()
+    }
+
+    private func addHistoryItems(to menu: NSMenu, previewImages: Bool) {
         if historyModel.items.isEmpty {
             let emptyItem = NSMenuItem(title: L10n.tr("menu.emptyHistory"), action: nil, keyEquivalent: "")
             emptyItem.isEnabled = false
@@ -155,7 +187,20 @@ final class StatusItemController: NSObject, NSMenuDelegate {
             )
             menuItem.target = self
             menuItem.representedObject = item.id.uuidString
+            if let url = historyModel.store.imageURL(for: item) {
+                menuItem.image = NSImage(systemSymbolName: "photo", accessibilityDescription: item.menuTitle)
+                if previewImages { loadPreview(url, for: menuItem) }
+            }
             menu.addItem(menuItem)
+        }
+    }
+
+    private func loadPreview(_ url: URL, for menuItem: NSMenuItem) {
+        Task { [weak menuItem] in
+            guard let thumbnail = await ClipboardThumbnailLoader.shared.load(url, maxPixels: 48),
+                  let menuItem, menuItem.menu != nil else { return }
+            let size = NSSize(width: CGFloat(thumbnail.width) / 2, height: CGFloat(thumbnail.height) / 2)
+            menuItem.image = NSImage(cgImage: thumbnail, size: size)
         }
     }
 

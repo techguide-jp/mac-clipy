@@ -35,6 +35,8 @@ public enum AppConstants {
         public static let defaultMaxItems = 200
         // 軽量なJSON履歴を維持するため、巨大なクリップボード内容は保存しない。
         public static let defaultMaxItemSizeBytes = 100 * 1024
+        public static let maxImageBytes = 64 * 1024 * 1024
+        public static let maxTotalImageBytes = 256 * 1024 * 1024
         public static let initialUseCount = 1
         public static let useCountIncrement = 1
         public static let mostRecentInsertIndex = 0
