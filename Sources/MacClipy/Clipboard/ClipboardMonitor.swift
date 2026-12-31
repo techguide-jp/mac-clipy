@@ -124,9 +124,15 @@ public final class ClipboardMonitor {
         }
 
         do {
-            if shouldCaptureImages(), let items = pasteboard.pasteboardItems, items.count == 1,
-               let item = items.first, !item.types.contains(.fileURL),
-               let format = ClipboardImage.Format.allCases.first(where: { item.types.contains($0.pasteboardType) }) {
+            if shouldCaptureImages(), sourceBundleID == "com.apple.finder",
+               let items = pasteboard.pasteboardItems, items.count == 1,
+               let item = items.first, let value = item.string(forType: .fileURL),
+               let url = URL(string: value), let data = ClipboardImage.copiedFileData(at: url) {
+                guard pasteboard.changeCount == changeCount,
+                      try store.addImage(data, sourceBundleID: sourceBundleID) != nil else { return false }
+            } else if shouldCaptureImages(), let items = pasteboard.pasteboardItems, items.count == 1,
+                      let item = items.first, !item.types.contains(.fileURL),
+                      let format = ClipboardImage.Format.allCases.first(where: { item.types.contains($0.pasteboardType) }) {
                 guard let data = item.data(forType: format.pasteboardType),
                       pasteboard.changeCount == changeCount,
                       try store.addImage(data, sourceBundleID: sourceBundleID) != nil else { return false }

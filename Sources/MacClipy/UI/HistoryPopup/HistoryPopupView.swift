@@ -273,9 +273,26 @@ private struct HistoryPopupRow: View {
                     .id(imageURL)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: result.title)
-                    .font(.system(size: 13, weight: .medium))
-                    .lineLimit(1)
+                if let image = result.item.image {
+                    HStack(spacing: 6) {
+                        Label(L10n.tr("history.kind.image"), systemImage: "photo")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+                        Text(verbatim: image.format.rawValue.uppercased())
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(L10n.tr("history.image.dimensions", image.width, image.height))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text(verbatim: result.title)
+                        .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                }
 
                 if let detail = result.detail, !detail.isEmpty {
                     Text(verbatim: detail)
