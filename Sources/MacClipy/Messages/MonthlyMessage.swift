@@ -5,6 +5,7 @@ struct MonthlyMessage: Codable, Equatable {
     let title: String
     let message: String
     let surveyURL: URL
+    var messageFormat: String?
 
     func isValid(for month: String) -> Bool {
         self.month == month && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
@@ -33,7 +34,7 @@ enum MonthlyMessageHTTPClient {
     }
 
     static func fetch(using session: URLSession) async throws -> MonthlyMessage {
-        guard let url = URL(string: "https://techguide.jp/api/macclipy/monthly/") else {
+        guard let url = URL(string: "https://techguide.jp/api/macclipy/monthly/?format=markdown") else {
             throw URLError(.badURL)
         }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 10)
