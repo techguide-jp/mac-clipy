@@ -11,9 +11,7 @@ struct MonthlyMessageView: View {
             if let message = center.message {
                 Text(message.title).font(.title2.bold())
                 ScrollView {
-                    Text(MonthlyMessageText.withLinks(message.message))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    MonthlyMessageBody(message: message)
                 }
                 Text(L10n.tr("monthly.surveyHelp")).font(.footnote).foregroundStyle(.secondary)
                 HStack {

@@ -39,4 +39,44 @@ final class MonthlyMessageTextTests: XCTestCase {
             XCTAssertTrue(text.runs.allSatisfy { $0.link == nil })
         }
     }
+
+    func testMarkdownInlineStylesAndNamedLinks() {
+        let text = MonthlyMessageText.inlineMarkdown("**Bold** *Italic* `code` [MailMaga](https://app.mailmaga.net/)")
+        XCTAssertEqual(String(text.characters), "Bold Italic code MailMaga")
+        XCTAssertTrue(text.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true })
+        XCTAssertTrue(text.runs.contains { $0.inlinePresentationIntent?.contains(.emphasized) == true })
+        XCTAssertTrue(text.runs.contains { $0.inlinePresentationIntent?.contains(.code) == true })
+        XCTAssertEqual(text.runs.compactMap(\.link).map(\.absoluteString), ["https://app.mailmaga.net/"])
+    }
+
+    func testMarkdownLinksAreLimitedToWebAndNamedDestinationsArePreserved() {
+        let text = MonthlyMessageText
+            .inlineMarkdown(
+                "[https://example.com/](https://app.mailmaga.net/) [bad](file:///tmp/test) [script](javascript:alert) https://example.org/"
+            )
+        XCTAssertEqual(text.runs.compactMap(\.link).map(\.absoluteString), ["https://app.mailmaga.net/", "https://example.org/"])
+    }
+
+    func testMarkdownBlocksKeepLineBreaksAndLiteralFencedCode() {
+        let blocks = MonthlyMessageText.markdownBlocks("## Heading\n\n- **One**\n2. Two\n> Quote\n```swift\n**literal**\nline2\n```\nLast")
+        XCTAssertEqual(blocks.map(\.kind), [.heading(2), .space, .list("•"), .list("2."), .quote, .code, .body])
+        XCTAssertEqual(String(blocks[2].text.characters), "One")
+        XCTAssertEqual(String(blocks[5].text.characters), "**literal**\nline2")
+        XCTAssertTrue(blocks[5].text.runs.allSatisfy { $0.link == nil && $0.inlinePresentationIntent == nil })
+    }
+
+    func testUnclosedCodeFenceKeepsRemainingContent() {
+        let blocks = MonthlyMessageText.markdownBlocks("~~~\na\nb")
+        XCTAssertEqual(blocks, [.init(kind: .code, text: AttributedString("a\nb"))])
+    }
+
+    func testMessageFormatDecodesWithAndWithoutCapability() throws {
+        let plain = #"{"month":"2027-01","title":"News","message":"**literal**","surveyURL":"https://techguide.jp/macclipy/survey/2027-01/"}"#
+        let old = try JSONDecoder().decode(MonthlyMessage.self, from: Data(plain.utf8))
+        XCTAssertNil(old.messageFormat)
+        let markdown = String(plain.dropLast()) + #", "messageFormat":"markdown"}"#
+        let new = try JSONDecoder().decode(MonthlyMessage.self, from: Data(markdown.utf8))
+        XCTAssertEqual(new.messageFormat, "markdown")
+        XCTAssertTrue(new.isValid(for: "2027-01"))
+    }
 }

@@ -28,6 +28,7 @@ private class MonthlyResponse: URLProtocol {
     }
 
     override func startLoading() {
+        XCTAssertEqual(request.url?.query, "format=markdown")
         var headers = ["Content-Type": "application/json"]
         if let declaredLength { headers["Content-Length"] = String(declaredLength) }
         guard let url = request.url, let response = HTTPURLResponse(
