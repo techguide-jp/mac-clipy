@@ -28,6 +28,131 @@ final class ClipboardImageTests: XCTestCase {
         return try XCTUnwrap(rep.representation(using: type, properties: [:]))
     }
 
+    func testFinderImageFilesSurviveOtherCopiesOriginalDeletionAndReload() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = makeStore()
+        let monitor = ClipboardMonitor(store: store, excludedBundleIdentifiers: { [] }, pasteboard: board, onChange: {})
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var originals: [UUID: Data] = [:]
+        for (type, ext) in [(NSBitmapImageRep.FileType.png, "png"), (.jpeg, "jpg"), (.tiff, "tiff")] {
+            let data = try imageData(type)
+            let url = directory.appendingPathComponent("original.\(ext)")
+            try data.write(to: url)
+            board.clearContents()
+            XCTAssertTrue(board.writeObjects([url as NSURL]))
+            XCTAssertTrue(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+            let item = try XCTUnwrap(store.items.first)
+            XCTAssertNotNil(item.image)
+            XCTAssertTrue(item.content.isEmpty)
+            originals[item.id] = data
+            try FileManager.default.removeItem(at: url)
+        }
+        board.clearContents()
+        board.setString("a later text copy", forType: .string)
+        XCTAssertTrue(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: source))
+        let restored = ClipboardStore(historyURL: store.historyURL)
+        try restored.load()
+        let restoredMonitor = ClipboardMonitor(store: restored, excludedBundleIdentifiers: { [] }, pasteboard: board, onChange: {})
+        let images = restored.items.filter { $0.image != nil }
+        XCTAssertEqual(images.count, 3)
+        for item in images {
+            for _ in 0 ..< 2 {
+                restoredMonitor.copyTextToPasteboard("replace the current clipboard")
+                try restoredMonitor.copyToPasteboard(item)
+                let format = try XCTUnwrap(item.image?.format)
+                XCTAssertEqual(board.data(forType: format.pasteboardType), originals[item.id])
+                XCTAssertNotNil(NSImage(pasteboard: board))
+            }
+        }
+    }
+
+    func testFinderFilesRespectImageTogglePausePrivateMarkersAndExcludedApplications() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = makeStore()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("private.png")
+        try imageData().write(to: url)
+        var capture = true
+        var excluded = ["com.example.Secret"]
+        let monitor = ClipboardMonitor(
+            store: store, excludedBundleIdentifiers: { excluded }, pasteboard: board,
+            shouldCaptureImages: { capture }, onChange: {}
+        )
+        func write(_ marker: NSPasteboard.PasteboardType? = nil) {
+            let item = NSPasteboardItem()
+            item.setString(url.absoluteString, forType: .fileURL)
+            if let marker { item.setString("com.example.Secret", forType: marker) }
+            board.clearContents()
+            XCTAssertTrue(board.writeObjects([item]))
+        }
+        for marker in ["org.nspasteboard.ConcealedType", "org.nspasteboard.TransientType", "org.nspasteboard.source"] {
+            write(.init(marker))
+            XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+        }
+        write()
+        XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: source))
+        excluded = ["com.apple.finder"]
+        write()
+        XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+        excluded = []
+        capture = false
+        write()
+        XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+        capture = true
+        monitor.setPaused(true)
+        write()
+        XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+        monitor.setPaused(false)
+        XCTAssertTrue(store.items.isEmpty)
+        write()
+        XCTAssertTrue(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+    }
+
+    func testCopiedImageFilesRejectNonImagesDirectoriesLinksAndOversizedFiles() throws {
+        let store = makeStore()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let image = directory.appendingPathComponent("valid.png")
+        try imageData().write(to: image)
+        XCTAssertNotNil(ClipboardImage.copiedFileData(at: image))
+        let notAnImage = directory.appendingPathComponent("invalid.png")
+        try Data("not an image".utf8).write(to: notAnImage)
+        XCTAssertNil(ClipboardImage.copiedFileData(at: notAnImage))
+        let textFile = directory.appendingPathComponent("text.txt")
+        try imageData().write(to: textFile)
+        XCTAssertNil(ClipboardImage.copiedFileData(at: textFile))
+        XCTAssertNil(ClipboardImage.copiedFileData(at: directory))
+        let remote = try XCTUnwrap(URL(string: "https://example.com/image.png"))
+        XCTAssertNil(ClipboardImage.copiedFileData(at: remote))
+        let link = directory.appendingPathComponent("link.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: image)
+        XCTAssertNil(ClipboardImage.copiedFileData(at: link))
+        let oversized = directory.appendingPathComponent("oversized.png")
+        try Data().write(to: oversized)
+        let handle = try FileHandle(forWritingTo: oversized)
+        defer { try? handle.close() }
+        try handle.truncate(atOffset: UInt64(AppConstants.Clipboard.maxImageBytes + 1))
+        XCTAssertNil(ClipboardImage.copiedFileData(at: oversized))
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
+    func testMultipleFinderFilesAreNotCombinedIntoOneHistoryImage() throws {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        let store = makeStore()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let first = directory.appendingPathComponent("first.png")
+        let second = directory.appendingPathComponent("second.png")
+        try imageData().write(to: first)
+        try imageData(width: 6).write(to: second)
+        let monitor = ClipboardMonitor(store: store, excludedBundleIdentifiers: { [] }, pasteboard: board, onChange: {})
+        board.clearContents()
+        XCTAssertTrue(board.writeObjects([first as NSURL, second as NSURL]))
+        XCTAssertFalse(monitor.captureCurrentPasteboardIfNeeded(sourceBundleID: "com.apple.finder"))
+        XCTAssertTrue(store.items.isEmpty)
+    }
+
     func testImageFormatsPersistOutsideJSONAndCopyBackToPrivatePasteboard() throws {
         let board = NSPasteboard.withUniqueName()
         defer { board.releaseGlobally() }

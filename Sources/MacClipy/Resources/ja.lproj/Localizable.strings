@@ -265,6 +265,7 @@
 "history.kind.phone" = "電話番号";
 "history.kind.image" = "画像";
 "history.image.title" = "画像  %d × %d";
+"history.image.dimensions" = "%d × %d ピクセル";
 "history.image.unreadable" = "保存した画像を読み込めません。元の画像をもう一度コピーしてください。";
 "history.image.cannotCopy" = "画像をクリップボードにコピーできませんでした。";
 "history.retention.unlimited" = "無期限";

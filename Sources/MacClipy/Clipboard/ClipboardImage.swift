@@ -46,6 +46,19 @@ struct ClipboardImage: Codable, Equatable {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
 
+    static func copiedFileData(at url: URL) -> Data? {
+        // Finderで選択されたローカル画像だけを読み、任意ファイルやネットワークは参照しない。
+        guard url.isFileURL, url.host == nil || url.host == "" || url.host == "localhost",
+              let type = UTType(filenameExtension: url.pathExtension),
+              Format.allCases.contains(where: { type.conforms(to: $0.type) }),
+              let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+              values.isRegularFile == true, values.isSymbolicLink != true,
+              let size = values.fileSize, (1 ... AppConstants.Clipboard.maxImageBytes).contains(size),
+              let data = try? Data(contentsOf: url, options: .mappedIfSafe),
+              ClipboardImage(data: data) != nil else { return nil }
+        return data
+    }
+
     static func thumbnail(at url: URL, maxPixels: Int) -> CGImage? {
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

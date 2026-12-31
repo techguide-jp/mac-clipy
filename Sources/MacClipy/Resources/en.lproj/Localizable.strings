@@ -265,6 +265,7 @@
 "history.kind.phone" = "Phone";
 "history.kind.image" = "Images";
 "history.image.title" = "Image  %d × %d";
+"history.image.dimensions" = "%d × %d pixels";
 "history.image.unreadable" = "The saved image could not be read. Copy the original image again.";
 "history.image.cannotCopy" = "Could not copy the image to the clipboard.";
 "history.retention.unlimited" = "Unlimited";
