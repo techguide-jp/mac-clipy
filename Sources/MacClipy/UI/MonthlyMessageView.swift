@@ -11,7 +11,7 @@ struct MonthlyMessageView: View {
             if let message = center.message {
                 Text(message.title).font(.title2.bold())
                 ScrollView {
-                    Text(message.message)
+                    Text(MonthlyMessageText.withLinks(message.message))
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
